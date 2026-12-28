@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>School Portal CMS v1.0 Fix — Mode Supabase</title>
+    <!-- Google Font: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Bootstrap 5.3 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --sp-primary: #1d4ed8;
+            --sp-accent: #38bdf8;
+            --sp-dark: #0f172a;
+            --sp-bg: #f8fafc;
+            --sp-border: #e2e8f0;
+        }
+        body {
+            font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+            background: var(--sp-bg);
+            color: #1e293b;
+            margin: 0;
+        }
+        .sp-topbar { background: var(--sp-dark); color: #cbd5e1; font-size: 0.78rem; padding: 6px 0; }
+        .sp-header { background: #fff; border-bottom: 1px solid var(--sp-border); padding: 12px 0; }
+        .sp-navbar { background: var(--sp-primary); position: sticky; top: 0; z-index: 1030; }
+        .sp-nav-link {
+            color: rgba(255,255,255,.92); font-size: .875rem; font-weight: 500;
+            padding: 11px 14px; border: 0; background: transparent; white-space: nowrap;
+        }
+        .sp-nav-link:hover, .sp-nav-link.active { background: rgba(255,255,255,.16); color: #fff; border-radius: 6px; }
+        .sp-card { background: #fff; border: 1px solid var(--sp-border); border-radius: 14px; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
+        .offcanvas { z-index: 1055 !important; }
+        .offcanvas-body { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+        .admin-shell { display: flex; min-height: 100vh; }
+        .admin-sidebar { width: 256px; background: var(--sp-dark); color: #cbd5e1; flex-shrink: 0; }
+        .admin-nav-btn {
+            width: 100%; text-align: left; background: transparent; border: 0; color: #cbd5e1;
+            padding: 9px 14px; border-radius: 8px; display: flex; align-items: center; gap: 10px; font-size: .87rem;
+        }
+        .admin-nav-btn:hover, .admin-nav-btn.active { background: var(--sp-primary); color: #fff; }
+    </style>
+</head>
+<body>
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index:2000;"></div>
+    <div id="appRoot">
+        <div class="d-flex justify-content-center align-items-center vh-100">
+            <div class="text-center">
+                <div class="spinner-border text-primary mb-2"></div>
+                <div class="small text-muted">Menghubungkan ke Supabase...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Login Supabase Auth -->
+    <div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Login Admin (Supabase Auth)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="loginForm">
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Email</label>
+                            <input type="email" name="email" class="form-control" required placeholder="admin@sekolah.sch.id">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Password</label>
+                            <input type="password" name="password" class="form-control" required placeholder="••••••••">
+                        </div>
+                        <div id="loginError" class="alert alert-danger py-2 small d-none"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary fw-bold">Masuk</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Offcanvas Drawer -->
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="mobileDrawer">
+        <div class="offcanvas-header bg-dark text-white">
+            <h6 class="offcanvas-title fw-bold" id="drawerTitle">Menu Sekolah</h6>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas"></button>
+        </div>
+        <div class="offcanvas-body" id="drawerBody"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script type="module">
+        import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+        // Inline config agar tetap berjalan di Preview Canvas (blob:/srcdoc) maupun GitHub Pages
+        const APP_CONFIG = {
+            APP_NAME: 'School Portal CMS v1.0 Fix',
+            SUPABASE_URL: 'https://YOUR_PROJECT_REF.supabase.co',
+            SUPABASE_ANON_KEY: 'YOUR_SUPABASE_ANON_KEY',
+            STORAGE_PUBLIC_BUCKET: 'public-media',
+            STORAGE_PPDB_PRIVATE_BUCKET: 'ppdb-documents'
+        };
+
+        const isConfigured = APP_CONFIG.SUPABASE_URL && !APP_CONFIG.SUPABASE_URL.includes('YOUR_PROJECT_REF');
+        const supabase = isConfigured ? createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_ANON_KEY) : null;
+
+        const STATE = {
+            mode: 'public',
+            page: 'home',
+            adminMenu: 'dashboard',
+            user: null,
+            school: {
+                name: 'School Portal CMS',
+                level: 'SMA',
+                npsn: '-',
+                accreditation: '-',
+                tagline: 'Mode Supabase + GitHub Pages',
+                email: 'info@sekolah.sch.id',
+                phone: '-'
+            },
+            news: [],
+            ppdb: []
+        };
+
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+
+        function toast(msg, type = 'success') {
+            const id = 't_' + Date.now();
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', `
+                <div id="${id}" class="toast align-items-center text-bg-${type} border-0 show mb-2">
+                    <div class="d-flex"><div class="toast-body">${esc(msg)}</div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>
+                </div>
+            `);
+            setTimeout(() => document.getElementById(id)?.remove(), 3500);
+        }
+
+        async function loadInitialData() {
+            if (!supabase) {
+                render();
+                return;
+            }
+            const { data: sessionData } = await supabase.auth.getSession();
+            STATE.user = sessionData?.session?.user || null;
+
+            const { data: schools } = await supabase.from('schools').select('*').limit(1);
+            if (schools && schools[0]) STATE.school = schools[0];
+
+            const { data: news } = await supabase.from('news').select('*').order('created_at', { ascending: false }).limit(12);
+            STATE.news = news || [];
+
+            if (STATE.user) {
+                const { data: ppdb } = await supabase.from('ppdb_applicants').select('*').order('created_at', { ascending: false });
+                STATE.ppdb = ppdb || [];
+            }
+            render();
+        }
+
+        function renderPublic() {
+            const s = STATE.school;
+            return `
+                ${!isConfigured ? `
+                    <div class="alert alert-warning rounded-0 mb-0 text-center small">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                        <strong>Perhatian:</strong> Isi <code>SUPABASE_URL</code> dan <code>SUPABASE_ANON_KEY</code> di file <code>js/config.js</code> untuk menghubungkan ke database Supabase.
+                    </div>
+                ` : ''}
+                <div class="sp-topbar">
+                    <div class="container d-flex justify-content-between align-items-center">
+                        <span>NPSN: <strong>${esc(s.npsn)}</strong> • Akreditasi: <strong>${esc(s.accreditation)}</strong></span>
+                        <span>${STATE.user ? `<a href="#" id="btnGoAdmin" class="text-info text-decoration-none fw-semibold">${esc(STATE.user.email)}</a>` : `<a href="#" id="btnOpenLogin" class="text-light text-decoration-none"><i class="bi bi-lock-fill me-1"></i>Login Admin</a>`}</span>
+                    </div>
+                </div>
+                <header class="sp-header">
+                    <div class="container d-flex justify-content-between align-items-center gap-3">
+                        <div>
+                            <div class="fw-bold fs-5">${esc(s.name)}</div>
+                            <div class="small text-muted">${esc(s.level)} • ${esc(s.tagline || '')}</div>
+                        </div>
+                        <div class="d-none d-lg-flex gap-2">
+                            <button class="btn btn-warning btn-sm fw-bold" data-page="ppdb">PPDB Online</button>
+                            ${STATE.user
+                                ? `<button class="btn btn-primary btn-sm fw-semibold" id="btnGoAdminHeader">Dashboard Admin</button>`
+                                : `<button class="btn btn-outline-primary btn-sm fw-semibold" id="btnOpenLoginHeader">Login</button>`}
+                        </div>
+                        <button class="btn btn-outline-primary d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#mobileDrawer"><i class="bi bi-list fs-5"></i></button>
+                    </div>
+                </header>
+                <nav class="sp-navbar d-none d-lg-block">
+                    <div class="container d-flex gap-1">
+                        <button class="sp-nav-link ${STATE.page==='home'?'active':''}" data-page="home">Beranda</button>
+                        <button class="sp-nav-link ${STATE.page==='berita'?'active':''}" data-page="berita">Berita</button>
+                        <button class="sp-nav-link ${STATE.page==='ppdb'?'active':''}" data-page="ppdb">PPDB Online</button>
+                    </div>
+                </nav>
+                <main class="container py-4">
+                    ${STATE.page === 'home' ? renderHomePage() : STATE.page === 'berita' ? renderBeritaPage() : renderPpdbPage()}
+                </main>
+            `;
+        }
+
+        function renderHomePage() {
+            return `
+                <div class="p-4 p-md-5 rounded-4 text-white mb-4" style="background:linear-gradient(125deg,#0f172a,#1d4ed8);">
+                    <span class="badge bg-info text-dark mb-2">Terhubung dengan Supabase</span>
+                    <h2 class="fw-bold">Selamat Datang di ${esc(STATE.school.name)}</h2>
+                    <p class="mb-3 opacity-75">Portal sekolah modern dengan PostgreSQL, Row Level Security (RLS), Supabase Auth, dan Storage aman.</p>
+                    <button class="btn btn-warning fw-bold" data-page="ppdb">Daftar PPDB Online</button>
+                </div>
+                <h5 class="fw-bold mb-3">Berita Terbaru</h5>
+                <div class="row g-3">
+                    ${STATE.news.length ? STATE.news.map(n => `
+                        <div class="col-md-4"><div class="sp-card p-3 h-100">
+                            <span class="badge bg-primary-subtle text-primary mb-2">${esc(n.status)}</span>
+                            <h6 class="fw-bold">${esc(n.title)}</h6>
+                            <p class="small text-muted mb-0">${esc(n.excerpt || '')}</p>
+                        </div></div>
+                    `).join('') : '<div class="col-12"><div class="sp-card p-4 text-muted small">Belum ada berita di tabel <code>news</code>.</div></div>'}
+                </div>
+            `;
+        }
+
+        function renderBeritaPage() {
+            return `<h4 class="fw-bold mb-3">Semua Berita</h4>` + renderHomePage();
+        }
+
+        function renderPpdbPage() {
+            return `
+                <div class="sp-card p-4">
+                    <h4 class="fw-bold mb-3">Formulir Pendaftaran PPDB Online</h4>
+                    <form id="ppdbForm" class="row g-3">
+                        <div class="col-md-6"><label class="form-label fw-semibold">Nama Lengkap *</label><input name="full_name" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">NISN *</label><input name="nisn" class="form-control" required maxlength="10"></div>
+                        <div class="col-md-3"><label class="form-label fw-semibold">Jenis Kelamin</label><select name="gender" class="form-select"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Asal Sekolah *</label><input name="origin_school" class="form-control" required></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">Jalur</label><select name="track" class="form-select"><option>Zonasi</option><option>Prestasi</option><option>Afirmasi</option><option>Perpindahan Tugas</option></select></div>
+                        <div class="col-md-4"><label class="form-label fw-semibold">No. HP / WA *</label><input name="phone" class="form-control" required></div>
+                        <div class="col-12"><label class="form-label fw-semibold">Alamat Lengkap *</label><input name="address" class="form-control" required></div>
+                        <div class="col-12"><button type="submit" class="btn btn-primary fw-bold px-4">Kirim Pendaftaran</button></div>
+                    </form>
+                    <div id="ppdbSuccess" class="alert alert-success mt-3 d-none"></div>
+                </div>
+            `;
+        }
+
+        function renderAdmin() {
+            return `
+                <div class="admin-shell">
+                    <aside class="admin-sidebar p-3 d-flex flex-column">
+                        <div class="fw-bold text-white mb-4"><i class="bi bi-mortarboard-fill text-info me-2"></i>Admin Supabase</div>
+                        <button class="admin-nav-btn ${STATE.adminMenu==='dashboard'?'active':''}" data-admin="dashboard"><i class="bi bi-speedometer2"></i>Dashboard</button>
+                        <button class="admin-nav-btn ${STATE.adminMenu==='ppdb'?'active':''}" data-admin="ppdb"><i class="bi bi-person-plus"></i>Data PPDB (${STATE.ppdb.length})</button>
+                        <div class="mt-auto pt-3 border-top border-secondary">
+                            <button class="admin-nav-btn" id="btnBackPublic"><i class="bi bi-globe"></i>Lihat Website</button>
+                            <button class="admin-nav-btn text-danger" id="btnLogout"><i class="bi bi-box-arrow-right"></i>Logout</button>
+                        </div>
+                    </aside>
+                    <main class="flex-grow-1 p-4">
+                        <h4 class="fw-bold mb-3">${STATE.adminMenu === 'ppdb' ? 'Data Pendaftar PPDB' : 'Dashboard Admin'}</h4>
+                        ${STATE.adminMenu === 'dashboard' ? `
+                            <div class="row g-3">
+                                <div class="col-md-4"><div class="sp-card p-3"><div class="small text-muted">Total Berita</div><div class="fs-3 fw-bold text-primary">${STATE.news.length}</div></div></div>
+                                <div class="col-md-4"><div class="sp-card p-3"><div class="small text-muted">Pendaftar PPDB</div><div class="fs-3 fw-bold text-success">${STATE.ppdb.length}</div></div></div>
+                                <div class="col-md-4"><div class="sp-card p-3"><div class="small text-muted">Akun Aktif</div><div class="small fw-semibold text-truncate">${esc(STATE.user?.email)}</div></div></div>
+                            </div>
+                        ` : `
+                            <div class="sp-card p-3 table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead class="table-light"><tr><th>No. Daftar</th><th>PIN</th><th>Nama</th><th>Jalur</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                        ${STATE.ppdb.map(a => `<tr><td><code>${esc(a.reg_no)}</code></td><td><code>${esc(a.pin_code)}</code></td><td>${esc(a.full_name)}</td><td>${esc(a.track)}</td><td><span class="badge bg-info text-dark">${esc(a.status)}</span></td></tr>`).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        `}
+                    </main>
+                </div>
+            `;
+        }
+
+        function render() {
+            document.getElementById('appRoot').innerHTML = STATE.mode === 'admin' && STATE.user ? renderAdmin() : renderPublic();
+            document.getElementById('drawerTitle').textContent = STATE.school.name;
+            document.getElementById('drawerBody').innerHTML = `
+                <div class="d-grid gap-2">
+                    <button class="btn btn-outline-primary text-start" data-page="home">Beranda</button>
+                    <button class="btn btn-outline-primary text-start" data-page="berita">Berita</button>
+                    <button class="btn btn-warning fw-bold text-start" data-page="ppdb">PPDB Online</button>
+                </div>
+            `;
+            bindEvents();
+        }
+
+        function bindEvents() {
+            document.querySelectorAll('[data-page]').forEach(el => el.onclick = () => {
+                STATE.mode = 'public'; STATE.page = el.dataset.page;
+                bootstrap.Offcanvas.getInstance(document.getElementById('mobileDrawer'))?.hide();
+                render();
+            });
+            document.querySelectorAll('[data-admin]').forEach(el => el.onclick = () => { STATE.adminMenu = el.dataset.admin; render(); });
+            const openLogin = () => new bootstrap.Modal(document.getElementById('loginModal')).show();
+            document.getElementById('btnOpenLogin')?.addEventListener('click', (e) => { e.preventDefault(); openLogin(); });
+            document.getElementById('btnOpenLoginHeader')?.addEventListener('click', openLogin);
+            document.getElementById('btnGoAdmin')?.addEventListener('click', (e) => { e.preventDefault(); STATE.mode = 'admin'; render(); });
+            document.getElementById('btnGoAdminHeader')?.addEventListener('click', () => { STATE.mode = 'admin'; render(); });
+            document.getElementById('btnBackPublic')?.addEventListener('click', () => { STATE.mode = 'public'; render(); });
+            document.getElementById('btnLogout')?.addEventListener('click', async () => {
+                if (supabase) await supabase.auth.signOut();
+                STATE.user = null; STATE.mode = 'public'; render();
+            });
+            document.getElementById('ppdbForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (!supabase) return toast('Supabase belum dikonfigurasi di js/config.js', 'danger');
+                const fd = new FormData(e.target);
+                const reg_no = 'PPDB-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
+                const pin_code = String(Math.floor(100000 + Math.random() * 900000));
+                const payload = Object.fromEntries(fd.entries());
+                Object.assign(payload, { reg_no, pin_code, status: 'Menunggu verifikasi' });
+                const { error } = await supabase.from('ppdb_applicants').insert(payload);
+                if (error) return toast(error.message, 'danger');
+                const box = document.getElementById('ppdbSuccess');
+                box.classList.remove('d-none');
+                box.innerHTML = `Pendaftaran berhasil! Simpan <strong>No. Daftar: ${reg_no}</strong> dan <strong>PIN: ${pin_code}</strong>.`;
+                e.target.reset();
+                toast('Pendaftaran PPDB berhasil dikirim!');
+            });
+        }
+
+        document.getElementById('loginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const errBox = document.getElementById('loginError');
+            errBox.classList.add('d-none');
+            if (!supabase) { errBox.textContent = 'Supabase belum dikonfigurasi di js/config.js'; errBox.classList.remove('d-none'); return; }
+            const fd = new FormData(e.target);
+            const { data, error } = await supabase.auth.signInWithPassword({ email: fd.get('email'), password: fd.get('password') });
+            if (error) { errBox.textContent = error.message; errBox.classList.remove('d-none'); return; }
+            STATE.user = data.user;
+            bootstrap.Modal.getInstance(document.getElementById('loginModal'))?.hide();
+            STATE.mode = 'admin';
+            toast('Login berhasil!');
+            await loadInitialData();
+        });
+
+        loadInitialData();
+    </script>
+</body>
+</html>
